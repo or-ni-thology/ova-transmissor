@@ -1,0 +1,1458 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Ova Transmissor</title>
+<style>html,body{margin:0;padding:0;background:transparent;height:auto!important;min-height:0!important;}
+#ova-root>div{min-height:0!important;}</style></head>
+<body>
+<div id="ova-root"></div>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script>
+const {
+  useState,
+  useMemo,
+  useRef,
+  useCallback,
+  useEffect
+} = React;
+// ═══════════════════════════════════════════════════════════════
+//  OVA · TRANSMISSOR
+//  A numbers station for eggs.
+//  Companion instrument to the Scolopacidae Construction Kit.
+//
+//  An egg is fully determined by a code:  SPECIES · SEED
+//    · SPECIES may be a catalogue name (snipe, curlew…) → a real egg
+//    · or a raw number → somewhere in egg-space, possibly impossible
+//    · SEED shuffles the freckles within that morphology
+//
+//  Same code → same egg. Always. Transmit it. Receive it.
+//  Quid ni?
+// ═══════════════════════════════════════════════════════════════
+// ─── HOUSE PALETTE (or·ni·thology · ed. June 2026) ───
+// Re-skinned to match THE SCOLOPACIDAE CONSTRUCTION KIT. Same ground, same
+// inks, same dark-terminal register. The egg logic below is untouched — only
+// the chrome learns the kit's dialect. One ground, two inks, three accents.
+const SKY = "#E6EAEC"; // Winter sky — the ground beneath everything
+const CARDW = "#FBFAF8"; // Card white — the index-card that holds a specimen
+const CARDED = "#E3E1DB"; // Card edge — hairline border of the white card
+const READINK = "#2A2520"; // Reading ink — near-black warm; body text, egg names
+const SEPIA = "#3D2E1F"; // Sepia — egg outline, headings, the defining line
+const MIDSEP = "#6B5D49"; // Mid-sepia — the egg's skeleton strokes; secondary text
+const MOSS = "#5A6A3A"; // Moss — the menu green; mono labels, tags, "catalogued"
+const RUFOUS = "#8B5E3C"; // Rufous — the "impossible" mark
+const VIOLET = "#6A4A7A"; // Violet — the 'patova mark in the margin
+// Legacy aliases, re-pointed to house inks so the egg reads true on sky —
+// exactly as the Kit does it: INK becomes the skeleton ink, FAINT the detail ink.
+const INK = MIDSEP; // egg construction overlay, measurement ticks
+const FAINT = SEPIA; // egg outline / rim
+const PARCH = CARDW; // (retained alias; the egg frame now sits clean on sky)
+const PAGE = SKY;
+const MONO = "'IBM Plex Mono','SF Mono',ui-monospace,Menlo,monospace";
+const SERIF = "'EB Garamond',Georgia,'Iowan Old Style',Palatino,serif";
+// ─── DETERMINISTIC RNG ────────────────────────────────────────
+// mulberry32 — tiny, fast, fully reproducible from a 32-bit seed.
+function mulberry32(a) {
+  return function () {
+    a |= 0;
+    a = a + 0x6d2b79f5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+// hash an arbitrary string to a 32-bit integer (for species name → number)
+function hashStr(s) {
+  let h = 1817 >>> 0; // the family seed, as a nod
+  for (let i = 0; i < s.length; i++) {
+    h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+// ─── THE CATALOGUE ────────────────────────────────────────────
+// Drawn from the morphological account of North Pennine Scolopacidae.
+// Each template fixes the egg's *morphospace coordinates*:
+//   len/wid  — true dimensions (mm), set proportion & display scale
+//   d        — Hügelschäffer asymmetry (pointedness)
+//   ground   — base shell colour
+//   shade    — deeper tone for radial shading toward the point
+//   blot     — primary maculation colour (sepia / russet / chestnut)
+//   grey     — underlying shell-pigment marks showing through
+//   density  — blotch count baseline
+//   capward  — 0..1, how strongly marks crowd the broad pole
+//   coarse   — blotch size character (blotchy vs finely peppered)
+const CATALOGUE = {
+  curlew: {
+    name: "Eurasian Curlew",
+    latin: "Numenius arquata",
+    len: 57,
+    wid: 40,
+    d: 0.16,
+    ground: "#9a9456",
+    shade: "#7c7340",
+    blot: "#5a4326",
+    grey: "#8c8378",
+    density: 30,
+    capward: 0.7,
+    coarse: 0.85,
+    status: "Breeds · North Pennines",
+    note: "Largest on the list. Looks placed in the landscape rather than laid."
+  },
+  snipe: {
+    name: "Common Snipe",
+    latin: "Gallinago gallinago",
+    len: 39,
+    wid: 28,
+    d: 0.175,
+    ground: "#8f8a52",
+    shade: "#6f6a3c",
+    blot: "#3d2516",
+    grey: "#9a9180",
+    density: 40,
+    capward: 0.92,
+    coarse: 0.75,
+    status: "Breeds · North Pennines",
+    note: "Marks crowd the broad pole into a cap, a helmeted look from that end."
+  },
+  woodcock: {
+    name: "Eurasian Woodcock",
+    latin: "Scolopax rusticola",
+    len: 44,
+    wid: 33,
+    d: 0.075,
+    ground: "#d8c49a",
+    shade: "#bfa97c",
+    blot: "#9a5a32",
+    grey: "#b0a890",
+    density: 26,
+    capward: 0.45,
+    coarse: 0.9,
+    status: "Breeds · North Pennines",
+    note: "Rounder than the bog-nesters. A worn ceramic, an ancient thing."
+  },
+  sandpiper: {
+    name: "Common Sandpiper",
+    latin: "Actitis hypoleucos",
+    len: 36,
+    wid: 26,
+    d: 0.15,
+    ground: "#d2bd94",
+    shade: "#b8a276",
+    blot: "#8a4a2a",
+    grey: "#ada58e",
+    density: 34,
+    capward: 0.78,
+    coarse: 0.8,
+    status: "Breeds · North Pennines",
+    note: "Boldly marked for its size. Always near water, faintly anxious."
+  },
+  dunlin: {
+    name: "Dunlin",
+    latin: "Calidris alpina",
+    len: 35,
+    wid: 24,
+    d: 0.155,
+    ground: "#9aa06a",
+    shade: "#7c8250",
+    blot: "#8a3a22",
+    grey: "#9a9484",
+    density: 32,
+    capward: 0.6,
+    coarse: 0.95,
+    status: "Breeds · North Pennines (southern edge)",
+    note: "Greenish ground, chestnut blotches — Sphagnum with its summer reds."
+  },
+  redshank: {
+    name: "Common Redshank",
+    latin: "Tringa totanus",
+    len: 44,
+    wid: 31,
+    d: 0.15,
+    ground: "#cdb588",
+    shade: "#b39e72",
+    blot: "#8a4326",
+    grey: "#a89b86",
+    density: 33,
+    capward: 0.6,
+    coarse: 0.82,
+    status: "Breeds · North Pennines",
+    note: "Handsomely, almost decoratively patterned. The adult never departs quietly."
+  },
+  jacksnipe: {
+    name: "Jack Snipe",
+    latin: "Lymnocryptes minimus",
+    len: 38,
+    wid: 27,
+    d: 0.165,
+    ground: "#969a64",
+    shade: "#787c48",
+    blot: "#4a3320",
+    grey: "#9a9382",
+    density: 44,
+    capward: 0.55,
+    coarse: 0.45,
+    status: "Accidental · does not breed in Britain",
+    note: "Finer, streakier marks than Common Snipe. A natural puzzle-bird."
+  },
+  blackwit: {
+    name: "Black-tailed Godwit",
+    latin: "Limosa limosa",
+    len: 54,
+    wid: 37,
+    d: 0.17,
+    ground: "#8c9050",
+    shade: "#6e7238",
+    blot: "#3a2c1a",
+    grey: "#8c8aa0_",
+    density: 30,
+    capward: 0.5,
+    coarse: 0.85,
+    status: "Accidental · passage in our context",
+    note: "Pigment applied with more conviction — unusually saturated ground."
+  },
+  barwit: {
+    name: "Bar-tailed Godwit",
+    latin: "Limosa lapponica",
+    len: 52,
+    wid: 35,
+    d: 0.155,
+    ground: "#9a9c66",
+    shade: "#7c7e48",
+    blot: "#5a4630",
+    grey: "#9a9788",
+    density: 38,
+    capward: 0.5,
+    coarse: 0.55,
+    status: "Accidental · does not breed in Britain",
+    note: "Attended by a bird that may fly 11,000 km and never see these moors."
+  }
+};
+const CATA_KEYS = Object.keys(CATALOGUE);
+// fix a typo-safe grey
+Object.values(CATALOGUE).forEach(c => {
+  c.grey = c.grey.replace("_", "");
+});
+// ─── INTERPOLATION FOR IMPOSSIBLE EGGS ────────────────────────
+// A raw numeric code lands somewhere in continuous egg-space.
+// We derive morphology from the number itself, then find the
+// nearest catalogue landmark to whisper "cf. …".
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+function hexToRgb(h) {
+  const n = parseInt(h.slice(1), 16);
+  return [n >> 16 & 255, n >> 8 & 255, n & 255];
+}
+function rgbToHex(r, g, b) {
+  const c = x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, "0");
+  return "#" + c(r) + c(g) + c(b);
+}
+function mixHex(h1, h2, t) {
+  const a = hexToRgb(h1),
+    b = hexToRgb(h2);
+  return rgbToHex(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
+}
+function morphFromNumber(num) {
+  // Deterministically derive a morphology from the integer.
+  // Ranges are deliberately WIDER than the catalogue: the morphospace
+  // is larger than the family, so there is room beyond every bird.
+  // Colour stays plausibly Scolopacid — only the geometry strays.
+  const r = mulberry32(num >>> 0);
+  // Pull several independent dials.
+  const len = Math.round(lerp(26, 70, r())); // shorter & longer than any wader
+  const elong = lerp(0.48, 0.94, r()); // near-spherical → very slender
+  const wid = Math.round(len * elong);
+  const d = lerp(0.0, 0.46, r()); // symmetric → savagely pointed
+  const capward = lerp(0.1, 1.0, r());
+  const coarse = lerp(0.25, 1.1, r());
+  const density = Math.round(lerp(16, 56, r()));
+  // Colour: roam a plausible-to-implausible palette.
+  const groundHues = ["#8f8a52", "#9aa06a", "#d8c49a", "#cdb588", "#7c8a5a", "#b0a86a", "#c2b27e"];
+  const blotHues = ["#3d2516", "#8a3a22", "#5a4326", "#9a5a32", "#4a3320", "#7a2e1a"];
+  const ground = groundHues[Math.floor(r() * groundHues.length)];
+  const blot = blotHues[Math.floor(r() * blotHues.length)];
+  const shade = mixHex(ground, "#000000", 0.18);
+  const grey = mixHex(ground, "#9a9388", 0.6);
+  return {
+    name: null,
+    latin: null,
+    len,
+    wid,
+    d,
+    ground,
+    shade,
+    blot,
+    grey,
+    density,
+    capward,
+    coarse,
+    status: "Impossible · never laid"
+  };
+}
+// nearest catalogue egg, by simple morphology distance
+function nearestSpecies(m) {
+  let best = null,
+    bestD = Infinity;
+  for (const k of CATA_KEYS) {
+    const c = CATALOGUE[k];
+    const dist = Math.pow((m.len - c.len) / 20, 2) + Math.pow((m.wid - c.wid) / 14, 2) + Math.pow((m.d - c.d) * 6, 2) + Math.pow((m.capward - c.capward) * 1.2, 2);
+    if (dist < bestD) {
+      bestD = dist;
+      best = k;
+    }
+  }
+  return {
+    key: best,
+    dist: bestD
+  };
+}
+// ─── RICH BODY-CODE (from the Construction Kit) ───────────────
+// A 'patovum has no name, so it travels as its whole body: tier, every
+// morphological parameter, the exact mottle seed, and its provenance LINE
+// verbatim. Marker `ov1~`. When we see it we rebuild the egg EXACTLY —
+// no morphFromNumber, no nearestSpecies re-roll, no demotion. The egg
+// arrives as itself. (The Kit writes tier "aberrans"; we speak "aberrant"
+// — normalised here so the determination card reads true.)
+function rgb6(h) {
+  return "#" + h.toLowerCase().replace(/[^0-9a-f]/g, "").padStart(6, "0").slice(0, 6);
+}
+function isRichCode(raw) {
+  return /^\s*ov1~/i.test(raw || "");
+}
+function decodeRichCode(raw) {
+  const body = raw.trim().replace(/^ov1~/i, "");
+  const [coreStr, provStr] = body.split("|");
+  const f = coreStr.split("~");
+  // f: tier,len,wid,d,capward,coarse,density,ground,shade,blot,grey,seed36,nearest
+  let tier = f[0];
+  if (tier === "aberrans") tier = "aberrant"; // dialect bridge
+  const m = {
+    name: null,
+    latin: null,
+    len: parseInt(f[1], 10),
+    wid: parseInt(f[2], 10),
+    d: parseFloat(f[3]),
+    capward: parseFloat(f[4]),
+    coarse: parseFloat(f[5]),
+    density: parseInt(f[6], 10),
+    ground: rgb6(f[7]),
+    shade: rgb6(f[8]),
+    blot: rgb6(f[9]),
+    grey: rgb6(f[10]),
+    status: null
+  };
+  const seed = parseInt(f[11], 36) >>> 0;
+  const nearestKey = f[12] || null;
+  const prov = provStr ? decodeURIComponent(provStr) : null;
+  return {
+    tier,
+    m,
+    seed,
+    nearestKey,
+    prov
+  };
+}
+// ─── CODE PARSING ─────────────────────────────────────────────
+// Accepts:  "snipe·1817"  "snipe 1817"  "snipe-1817"  "4412·1817"  "4412"
+//   …and the rich body-code "ov1~…" emitted for transmitted 'patova.
+function parseCode(raw) {
+  if (isRichCode(raw)) {
+    const d = decodeRichCode(raw);
+    // carry the decoded body through, flagged, for buildEgg to use verbatim
+    return {
+      rich: d,
+      speciesKey: null,
+      baseNum: null,
+      seed: d.seed,
+      rawSpecies: "ov1"
+    };
+  }
+  const s = (raw || "").trim().toLowerCase().replace(/[·.\-_/]+/g, " ").replace(/\s+/g, " ");
+  if (!s) return null;
+  const parts = s.split(" ");
+  let speciesTok = parts[0];
+  let seedTok = parts[1];
+  // aliases
+  const alias = {
+    snipe: "snipe",
+    commonsnipe: "snipe",
+    gallinago: "snipe",
+    curlew: "curlew",
+    numenius: "curlew",
+    woodcock: "woodcock",
+    scolopax: "woodcock",
+    sandpiper: "sandpiper",
+    actitis: "sandpiper",
+    commonsandpiper: "sandpiper",
+    dunlin: "dunlin",
+    calidris: "dunlin",
+    redshank: "redshank",
+    tringa: "redshank",
+    jacksnipe: "jacksnipe",
+    jack: "jacksnipe",
+    lymnocryptes: "jacksnipe",
+    blackwit: "blackwit",
+    blacktailedgodwit: "blackwit",
+    barwit: "barwit",
+    bartailedgodwit: "barwit"
+  };
+  let speciesKey = null;
+  let baseNum = null;
+  const cleanTok = speciesTok.replace(/[^a-z0-9]/g, "");
+  if (alias[cleanTok]) {
+    speciesKey = alias[cleanTok];
+  } else if (/^\d+$/.test(speciesTok)) {
+    baseNum = parseInt(speciesTok, 10) >>> 0;
+  } else {
+    // unknown word → hash it into a number (so "phoenix·3" gives a stable impossible egg)
+    baseNum = hashStr(cleanTok || speciesTok);
+  }
+  let seed;
+  if (seedTok !== undefined && /^\d+$/.test(seedTok)) seed = parseInt(seedTok, 10) >>> 0;else if (seedTok !== undefined) seed = hashStr(seedTok);else seed = 1817; // canonical default
+  return {
+    speciesKey,
+    baseNum,
+    seed,
+    rawSpecies: speciesTok
+  };
+}
+// ─── PROVENANCE FOR THE 'PATOVA ────────────────────────────────
+// Eggs beyond all catalogue landmarks earn a dry provenance line —
+// lurid taxonomy, not lurid colour. The line is deterministic
+// (chosen by the egg's own seed) so a transmitted code always
+// carries the same provenance. Imaginary solutions to the problem
+// of which came first.
+const PROVENANCE = {
+  // mid-distance: aberrant, but legibly of the family
+  aberrant: ["aberrant; cf. nothing extant", "provenance unknown; vagrant from no recorded range", "anomalous clutch; parent never identified", "specimen labelled in error; no matching skin", "outlying form; rejected from the principal series", "doubtful; possibly a draughtsman's invention"],
+  // far out: fully 'pataphysical
+  hypothetical: ["hypothetical — known only by transmission", "imaginary solution; the bird is yet to be deduced", "no bird precedes it; no bird follows", "received by airwave; never held in the hand", "the egg of a wader that declined to exist", "catalogued ahead of its discovery; discovery pending indefinitely"]
+};
+function provenanceLine(tier, m, seed) {
+  const pool = PROVENANCE[tier];
+  // flavour by morphology extremity, then pick deterministically
+  const r = mulberry32((seed ^ Math.round(m.d * 997) ^ m.len * 31 ^ m.wid * 7) >>> 0);
+  return pool[Math.floor(r() * pool.length)];
+}
+// build full egg morphology + display label from parsed code
+function buildEgg(parsed) {
+  let m,
+    label,
+    sub,
+    isReal,
+    cf = null,
+    status,
+    tier = "real",
+    prov = null;
+  // ── a transmitted 'patovum carries its whole body: rebuild it verbatim,
+  //    honouring the tier the KIT assigned. No re-rolling, no demotion. ──
+  if (parsed.rich) {
+    const d = parsed.rich;
+    m = {
+      ...d.m
+    };
+    tier = d.tier; // cf | aberrant | hypothetical (already bridged)
+    isReal = false;
+    prov = d.prov;
+    cf = d.nearestKey ? CATALOGUE[d.nearestKey] : null;
+    if (tier === "cf") {
+      label = "Ovum incognitum";
+      sub = cf ? `cf. ${cf.name}` : "cf. —";
+      status = "Impossible · near a known egg";
+    } else if (tier === "aberrant") {
+      label = "Ovum aberrans";
+      sub = prov || "aberrant";
+      status = "'Patova · aberrant";
+    } else {
+      tier = "hypothetical";
+      label = "Ovum hypotheticum";
+      sub = prov || "hypothetical";
+      status = "'Patova · hypothetical";
+    }
+    m.status = status;
+    return {
+      m,
+      label,
+      sub,
+      isReal,
+      cf,
+      status,
+      tier,
+      prov,
+      seed: parsed.seed
+    };
+  }
+  if (parsed.speciesKey) {
+    const c = CATALOGUE[parsed.speciesKey];
+    m = {
+      ...c
+    };
+    label = c.name;
+    sub = c.latin;
+    isReal = true;
+    status = c.status;
+  } else {
+    m = morphFromNumber(parsed.baseNum);
+    isReal = false;
+    const near = nearestSpecies(m);
+    if (near.dist < 1.6) {
+      // close enough to whisper a real landmark
+      tier = "cf";
+      cf = CATALOGUE[near.key];
+      label = "Ovum incognitum";
+      sub = `cf. ${cf.name}`;
+      status = "Impossible · near a known egg";
+    } else if (near.dist < 3.6) {
+      // strayed past the landmarks: aberrant provenance
+      tier = "aberrant";
+      label = "Ovum aberrans";
+      prov = provenanceLine("aberrant", m, parsed.seed);
+      sub = prov;
+      status = "'Patova · aberrant";
+    } else {
+      // far reaches: fully hypothetical
+      tier = "hypothetical";
+      label = "Ovum hypotheticum";
+      prov = provenanceLine("hypothetical", m, parsed.seed);
+      sub = prov;
+      status = "'Patova · hypothetical";
+    }
+  }
+  return {
+    m,
+    label,
+    sub,
+    isReal,
+    cf,
+    status,
+    tier,
+    prov,
+    seed: parsed.seed
+  };
+}
+// ─── EGG GEOMETRY (Hügelschäffer) ─────────────────────────────
+function eggPath(cx, cy, halfLen, halfWid, d, n = 140) {
+  // long axis vertical, pointed pole at bottom
+  let pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n * Math.PI * 2;
+    const ex = Math.cos(t); // -1..1 → vertical
+    const ey = Math.sin(t) * Math.exp(-d * Math.cos(t)); // horizontal, asym
+    const X = cx + ey * halfWid;
+    const Y = cy + ex * halfLen; // ex=+1 (point) → bottom
+    pts.push([X, Y]);
+  }
+  return "M " + pts.map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(" ") + " Z";
+}
+function pointInPoly(px, py, poly) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0],
+      yi = poly[i][1],
+      xj = poly[j][0],
+      yj = poly[j][1];
+    if (yi > py !== yj > py && px < (xj - xi) * (py - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function polyPoints(cx, cy, halfLen, halfWid, d, n = 90) {
+  let pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n * Math.PI * 2;
+    const ex = Math.cos(t);
+    const ey = Math.sin(t) * Math.exp(-d * Math.cos(t));
+    pts.push([cx + ey * halfWid, cy + ex * halfLen]);
+  }
+  return pts;
+}
+// generate the speckles for a morphology + seed (fully deterministic)
+function genSpeckles(m, seed, cx, cy, halfLen, halfWid) {
+  const rng = mulberry32((seed ^ Math.round(m.d * 1000) ^ m.len << 3) >>> 0);
+  const poly = polyPoints(cx, cy, halfLen, halfWid, m.d);
+  const top = cy - halfLen,
+    bot = cy + halfLen;
+  const left = cx - halfWid,
+    right = cx + halfWid;
+  const deep = [],
+    faint = [],
+    pepper = [];
+  const targetBig = Math.round(m.density * 0.55);
+  const targetSmall = Math.round(m.density * 1.5);
+  let tries = 0;
+  while (deep.length + faint.length < targetBig && tries < 5000) {
+    tries++;
+    const qx = lerp(left, right, rng());
+    const qy = lerp(top, bot, rng());
+    if (!pointInPoly(qx, qy, poly)) continue;
+    const frac = (qy - top) / (bot - top); // 0 broad-top, 1 point-bottom
+    // capward: probability higher near broad pole
+    const accept = Math.pow(1 - frac, lerp(0.6, 2.4, m.capward)) + 0.1;
+    if (rng() > accept) continue;
+    const sizeBase = lerp(2.4, 9.5, m.coarse) * (0.55 + 0.6 * (1 - frac));
+    const r0 = sizeBase * lerp(0.6, 1.25, rng());
+    const rx = r0 * lerp(0.8, 1.35, rng());
+    const ry = r0 * lerp(0.6, 1.0, rng());
+    const rot = rng() * 180;
+    (rng() < 0.6 ? deep : faint).push([qx, qy, rx, ry, rot]);
+  }
+  tries = 0;
+  while (pepper.length < targetSmall && tries < 7000) {
+    tries++;
+    const qx = lerp(left, right, rng());
+    const qy = lerp(top, bot, rng());
+    if (!pointInPoly(qx, qy, poly)) continue;
+    const frac = (qy - top) / (bot - top);
+    const accept = Math.pow(1 - frac, lerp(0.4, 1.6, m.capward)) + 0.22;
+    if (rng() > accept) continue;
+    pepper.push([qx, qy, lerp(0.6, 2.0, rng())]);
+  }
+  return {
+    deep,
+    faint,
+    pepper
+  };
+}
+// ─── EGG SVG COMPONENT ────────────────────────────────────────
+function EggSVG({
+  egg,
+  showConstruction,
+  idSuffix,
+  svgRef
+}) {
+  const {
+    m,
+    seed
+  } = egg;
+  const VB = 360;
+  const cx = 150,
+    cy = 180;
+  // scale true mm to canvas; longest egg (57mm) → ~150px tall half? keep proportion
+  const pxPerMm = 2.5;
+  const halfLen = m.len / 2 * pxPerMm;
+  const halfWid = m.wid / 2 * pxPerMm;
+  const path = eggPath(cx, cy, halfLen, halfWid, m.d);
+  const sp = useMemo(() => genSpeckles(m, seed, cx, cy, halfLen, halfWid), [m, seed, halfLen, halfWid]);
+  const clipId = "eggclip" + idSuffix;
+  const gradId = "shell" + idSuffix;
+  const top = cy - halfLen,
+    bot = cy + halfLen;
+  return /*#__PURE__*/React.createElement("svg", {
+    ref: svgRef,
+    xmlns: "http://www.w3.org/2000/svg",
+    viewBox: `0 0 300 ${VB}`,
+    width: "100%",
+    style: {
+      display: "block"
+    }
+  }, /*#__PURE__*/React.createElement("defs", null, /*#__PURE__*/React.createElement("radialGradient", {
+    id: gradId,
+    cx: "42%",
+    cy: "32%",
+    r: "78%"
+  }, /*#__PURE__*/React.createElement("stop", {
+    offset: "0%",
+    stopColor: mixHex(m.ground, "#ffffff", 0.35)
+  }), /*#__PURE__*/React.createElement("stop", {
+    offset: "55%",
+    stopColor: m.ground
+  }), /*#__PURE__*/React.createElement("stop", {
+    offset: "100%",
+    stopColor: m.shade
+  })), /*#__PURE__*/React.createElement("clipPath", {
+    id: clipId
+  }, /*#__PURE__*/React.createElement("path", {
+    d: path
+  }))), /*#__PURE__*/React.createElement("path", {
+    d: path,
+    fill: `url(#${gradId})`,
+    stroke: FAINT,
+    strokeWidth: "1.4",
+    opacity: "0.97"
+  }), /*#__PURE__*/React.createElement("g", {
+    clipPath: `url(#${clipId})`
+  }, sp.faint.map((b, i) => /*#__PURE__*/React.createElement("ellipse", {
+    key: "f" + i,
+    cx: b[0],
+    cy: b[1],
+    rx: b[2],
+    ry: b[3],
+    transform: `rotate(${b[4]} ${b[0]} ${b[1]})`,
+    fill: m.grey,
+    opacity: "0.42"
+  })), sp.deep.map((b, i) => /*#__PURE__*/React.createElement("ellipse", {
+    key: "d" + i,
+    cx: b[0],
+    cy: b[1],
+    rx: b[2],
+    ry: b[3],
+    transform: `rotate(${b[4]} ${b[0]} ${b[1]})`,
+    fill: m.blot,
+    opacity: "0.62"
+  })), sp.pepper.map((b, i) => /*#__PURE__*/React.createElement("circle", {
+    key: "p" + i,
+    cx: b[0],
+    cy: b[1],
+    r: b[2],
+    fill: m.blot,
+    opacity: "0.4"
+  })), /*#__PURE__*/React.createElement("ellipse", {
+    cx: cx,
+    cy: bot,
+    rx: halfWid * 1.05,
+    ry: halfLen * 0.5,
+    fill: m.shade,
+    opacity: "0.14"
+  }), /*#__PURE__*/React.createElement("ellipse", {
+    cx: cx - halfWid * 0.32,
+    cy: top + halfLen * 0.5,
+    rx: halfWid * 0.28,
+    ry: halfLen * 0.26,
+    fill: "#fffaf0",
+    opacity: "0.22"
+  })), /*#__PURE__*/React.createElement("path", {
+    d: path,
+    fill: "none",
+    stroke: FAINT,
+    strokeWidth: "1.4",
+    opacity: "0.55"
+  }), showConstruction && /*#__PURE__*/React.createElement("g", {
+    fill: "none",
+    stroke: INK
+  }, /*#__PURE__*/React.createElement("circle", {
+    cx: cx,
+    cy: top + halfLen * 0.62,
+    r: halfWid,
+    strokeWidth: "0.7",
+    opacity: "0.4"
+  }), /*#__PURE__*/React.createElement("circle", {
+    cx: cx,
+    cy: bot - halfLen * 0.42,
+    r: halfWid * 0.62,
+    strokeWidth: "0.7",
+    opacity: "0.4"
+  }), /*#__PURE__*/React.createElement("ellipse", {
+    cx: cx,
+    cy: cy,
+    rx: halfWid,
+    ry: halfLen,
+    strokeWidth: "0.6",
+    strokeDasharray: "2,5",
+    opacity: "0.35"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: cx,
+    y1: top - 14,
+    x2: cx,
+    y2: bot + 16,
+    strokeWidth: "0.5",
+    strokeDasharray: "4,6",
+    opacity: "0.5"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: cx - halfWid - 10,
+    y1: cy,
+    x2: cx + halfWid + 10,
+    y2: cy,
+    strokeWidth: "0.5",
+    strokeDasharray: "4,6",
+    opacity: "0.35"
+  }), /*#__PURE__*/React.createElement("text", {
+    x: cx - halfWid - 6,
+    y: top + 4,
+    fontSize: "9",
+    fill: INK,
+    opacity: "0.7",
+    textAnchor: "end",
+    fontFamily: MONO
+  }, "d=", m.d.toFixed(3))), /*#__PURE__*/React.createElement("g", {
+    opacity: "0.65"
+  }, /*#__PURE__*/React.createElement("line", {
+    x1: cx + halfWid + 14,
+    y1: top,
+    x2: cx + halfWid + 14,
+    y2: bot,
+    stroke: MIDSEP,
+    strokeWidth: "1"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: cx + halfWid + 10,
+    y1: top,
+    x2: cx + halfWid + 18,
+    y2: top,
+    stroke: MIDSEP,
+    strokeWidth: "1"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: cx + halfWid + 10,
+    y1: bot,
+    x2: cx + halfWid + 18,
+    y2: bot,
+    stroke: MIDSEP,
+    strokeWidth: "1"
+  }), /*#__PURE__*/React.createElement("text", {
+    x: cx + halfWid + 23,
+    y: cy + 3,
+    fontSize: "10",
+    fill: MIDSEP,
+    fontFamily: MONO
+  }, m.len, " mm")), /*#__PURE__*/React.createElement("g", {
+    opacity: "0.5"
+  }, /*#__PURE__*/React.createElement("line", {
+    x1: cx - halfWid,
+    y1: bot + 20,
+    x2: cx + halfWid,
+    y2: bot + 20,
+    stroke: MIDSEP,
+    strokeWidth: "0.8"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: cx - halfWid,
+    y1: bot + 16,
+    x2: cx - halfWid,
+    y2: bot + 24,
+    stroke: MIDSEP,
+    strokeWidth: "0.8"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: cx + halfWid,
+    y1: bot + 16,
+    x2: cx + halfWid,
+    y2: bot + 24,
+    stroke: MIDSEP,
+    strokeWidth: "0.8"
+  }), /*#__PURE__*/React.createElement("text", {
+    x: cx,
+    y: bot + 34,
+    fontSize: "10",
+    fill: MIDSEP,
+    textAnchor: "middle",
+    fontFamily: MONO
+  }, m.wid, " mm")));
+}
+// ─── MAIN ─────────────────────────────────────────────────────
+function OvaTransmissor() {
+  const [code, setCode] = useState("snipe·1817");
+  const [showConstruction, setShowConstruction] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [saved, setSaved] = useState(false);
+  // seal the egg: when sealed, the SVG leaves WITHOUT its provenance tag —
+  // free, unencumbered by meaning, a beautiful egg loose in the universe.
+  // The words that grew it are gone; only the shape remains.
+  const [sealed, setSealed] = useState(false);
+  const eggSvgRef = useRef(null);
+  const parsed = useMemo(() => parseCode(code) || parseCode("snipe·1817"), [code]);
+  const egg = useMemo(() => buildEgg(parsed), [parsed]);
+  // canonical display code (what you'd transmit)
+  const displayCode = useMemo(() => {
+    if (parsed.rich) return code.trim(); // a body-code transmits as itself, whole
+    const sp = parsed.speciesKey ? parsed.speciesKey : String(parsed.baseNum);
+    return `${sp}·${parsed.seed}`;
+  }, [parsed, code]);
+  const roll = useCallback(() => {
+    // a fresh random egg: random species-or-number + random seed
+    const r = Math.random();
+    const seed = Math.floor(Math.random() * 9000) + 1000;
+    if (r < 0.45) {
+      const k = CATA_KEYS[Math.floor(Math.random() * CATA_KEYS.length)];
+      setCode(`${k}·${seed}`);
+    } else {
+      const num = Math.floor(Math.random() * 9000) + 1000;
+      setCode(`${num}·${seed}`);
+    }
+  }, []);
+  const transmit = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(displayCode);
+    } catch {/* clipboard may be unavailable in sandbox */}
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2200);
+  }, [displayCode]);
+  // collect the egg: serialise the live SVG. If UNSEALED, bake the code in as
+  // provenance (re-summonable later). If SEALED, the egg leaves bare — no tag,
+  // no code, nothing to read. The word is already gone; now the code goes too.
+  const collectEgg = useCallback(() => {
+    if (!eggSvgRef.current) return;
+    const clone = eggSvgRef.current.cloneNode(true);
+    if (!sealed) {
+      const status = egg.isReal ? "catalogued" : egg.tier === "hypothetical" ? "'patova · hypothetical" : egg.tier === "cf" ? "impossible · cf." : "'patova · aberrant";
+      const comment = document.createComment(`\n  Ova · Transmissor — Conceptual Ornithology\n` + `  ${egg.label} — ${egg.sub}\n` + `  ${status}\n` + `  code: ${displayCode}\n` + `  dimensions: ${egg.m.len} × ${egg.m.wid} mm · d = ${egg.m.d.toFixed(3)}\n` + `  Hügelschäffer morphospace · mulberry32 seed\n` + `  or-ni-thology.cloud · Quid ni?\n`);
+      clone.insertBefore(comment, clone.firstChild);
+    }
+    const svg = new XMLSerializer().serializeToString(clone);
+    const blob = new Blob([svg], {
+      type: "image/svg+xml"
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    // a sealed egg must not carry its code even in the filename — that would be
+    // the tag leaking out the back door. Bare eggs leave anonymously.
+    a.download = sealed ? `ovum_sealed_${Date.now().toString(36)}.svg` : `ovum_${displayCode.replace(/[·\s]/g, "_")}.svg`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2200);
+  }, [egg, displayCode, sealed]);
+  return /*#__PURE__*/React.createElement("div", {
+    style: S.page
+  }, /*#__PURE__*/React.createElement("style", null, `
+        @import url('https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap');
+        @keyframes pulse { 0%,100%{opacity:0.5} 50%{opacity:1} }
+      `), /*#__PURE__*/React.createElement("header", {
+    style: S.header
+  }, /*#__PURE__*/React.createElement("div", {
+    style: S.rule
+  }), /*#__PURE__*/React.createElement("h1", {
+    style: S.title
+  }, "Ova \xB7 Transmissor"), /*#__PURE__*/React.createElement("p", {
+    style: S.subtitle
+  }, "A numbers station for eggs"), /*#__PURE__*/React.createElement("p", {
+    style: S.edition
+  }, "Companion to the Scolopacidae Construction Kit"), /*#__PURE__*/React.createElement("div", {
+    style: S.rule
+  })), /*#__PURE__*/React.createElement("div", {
+    style: S.eggFrame
+  }, /*#__PURE__*/React.createElement(EggSVG, {
+    egg: egg,
+    showConstruction: showConstruction,
+    idSuffix: "main",
+    svgRef: eggSvgRef
+  })), /*#__PURE__*/React.createElement("div", {
+    style: S.readout
+  }, /*#__PURE__*/React.createElement("div", {
+    style: S.readoutHead
+  }, /*#__PURE__*/React.createElement("span", {
+    style: S.readoutTitle
+  }, "Determination"), /*#__PURE__*/React.createElement("span", {
+    style: S.readoutCaret
+  }, "\u25AE")), /*#__PURE__*/React.createElement("div", {
+    style: S.specList
+  }, /*#__PURE__*/React.createElement("div", {
+    style: S.specRow
+  }, /*#__PURE__*/React.createElement("span", {
+    style: S.specKey
+  }, "name"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      ...S.specVal,
+      ...(egg.isReal ? S.readsLatinUpright : S.readsLatin)
+    }
+  }, egg.label)), /*#__PURE__*/React.createElement("div", {
+    style: S.specRow
+  }, /*#__PURE__*/React.createElement("span", {
+    style: S.specKey
+  }, "sub"), /*#__PURE__*/React.createElement("span", {
+    style: S.specVal
+  }, egg.sub)), /*#__PURE__*/React.createElement("div", {
+    style: S.specRow
+  }, /*#__PURE__*/React.createElement("span", {
+    style: S.specKey
+  }, "status"), /*#__PURE__*/React.createElement("span", {
+    style: S.specVal
+  }, egg.status, egg.isReal ? /*#__PURE__*/React.createElement("span", {
+    style: S.eggTagReal
+  }, "catalogued") : egg.tier === "hypothetical" ? /*#__PURE__*/React.createElement("span", {
+    style: S.eggTagPatova
+  }, "'patova") : /*#__PURE__*/React.createElement("span", {
+    style: S.eggTagImposs
+  }, "impossible"))), /*#__PURE__*/React.createElement("div", {
+    style: S.specRow
+  }, /*#__PURE__*/React.createElement("span", {
+    style: S.specKey
+  }, "dims"), /*#__PURE__*/React.createElement("span", {
+    style: S.specVal
+  }, egg.m.len, " \xD7 ", egg.m.wid, " mm \xB7 d=", egg.m.d.toFixed(3)))), egg.isReal && egg.m.note && /*#__PURE__*/React.createElement("div", {
+    style: S.readsAs
+  }, /*#__PURE__*/React.createElement("span", {
+    style: S.readsItalic
+  }, egg.m.note)), egg.tier === "cf" && /*#__PURE__*/React.createElement("div", {
+    style: S.readsAs
+  }, /*#__PURE__*/React.createElement("span", {
+    style: S.readsItalic
+  }, "A near-relative exists in the catalogue \u2014 but this exact egg has never been laid.")), egg.tier === "aberrant" && /*#__PURE__*/React.createElement("div", {
+    style: S.readsAs
+  }, /*#__PURE__*/React.createElement("span", {
+    style: S.readsItalic
+  }, "Beyond every catalogue landmark. Of the family by its shape alone \u2014 the bird that laid it is not on record.")), egg.tier === "hypothetical" && /*#__PURE__*/React.createElement("div", {
+    style: S.readsAs
+  }, /*#__PURE__*/React.createElement("span", {
+    style: S.readsItalic
+  }, "An imaginary solution to the problem of which came first. The egg precedes its bird, and may precede it forever."))), /*#__PURE__*/React.createElement("div", {
+    style: S.dialWrap
+  }, /*#__PURE__*/React.createElement("label", {
+    style: S.dialLabel
+  }, "Egg code \xB7 ", /*#__PURE__*/React.createElement("span", {
+    style: S.dialHint
+  }, "species\xB7seed, or number\xB7seed")), /*#__PURE__*/React.createElement("div", {
+    style: S.dialRow
+  }, /*#__PURE__*/React.createElement("input", {
+    style: S.codeInput,
+    value: code,
+    onChange: e => setCode(e.target.value),
+    spellCheck: false,
+    placeholder: "snipe\xB71817"
+  }), /*#__PURE__*/React.createElement("button", {
+    style: S.rollBtn,
+    onClick: roll,
+    title: "Random egg"
+  }, "\u27F3")), /*#__PURE__*/React.createElement("div", {
+    style: S.transmitRow
+  }, /*#__PURE__*/React.createElement("span", {
+    style: S.canonCode
+  }, "transmitting\xA0\xA0", /*#__PURE__*/React.createElement("b", {
+    style: S.canonCodeB
+  }, displayCode)), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 6,
+      flexShrink: 0
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    style: {
+      ...S.transmitBtn,
+      ...(saved ? S.transmitBtnOn : {})
+    },
+    onClick: collectEgg
+  }, saved ? sealed ? "✓ sealed" : "✓ saved" : sealed ? "collect ⊘" : "collect ↓"), /*#__PURE__*/React.createElement("button", {
+    style: {
+      ...S.transmitBtn,
+      ...(copied ? S.transmitBtnOn : {})
+    },
+    onClick: transmit
+  }, copied ? "✓ copied" : "transmit ⇄"))), /*#__PURE__*/React.createElement("button", {
+    style: {
+      ...S.sealToggle,
+      ...(sealed ? S.sealToggleOn : {})
+    },
+    onClick: () => setSealed(v => !v)
+  }, /*#__PURE__*/React.createElement("span", null, sealed ? "⊘" : "○", " seal the egg"), /*#__PURE__*/React.createElement("i", {
+    style: S.sealHint
+  }, sealed ? "the egg goes free — no code, no meaning, beautiful and unencumbered" : "currently the egg carries its code; seal it to set it loose"))), /*#__PURE__*/React.createElement("div", {
+    style: S.speciesGrid
+  }, CATA_KEYS.map(k => {
+    const c = CATALOGUE[k];
+    const active = parsed.speciesKey === k;
+    return /*#__PURE__*/React.createElement("button", {
+      key: k,
+      style: {
+        ...S.speciesChip,
+        ...(active ? S.speciesChipOn : {})
+      },
+      onClick: () => setCode(`${k}·${parsed.seed}`)
+    }, /*#__PURE__*/React.createElement("span", {
+      style: S.chipDot(c.ground)
+    }), /*#__PURE__*/React.createElement("span", {
+      style: S.chipName
+    }, c.name.replace("Eurasian ", "").replace("Common ", "")), /*#__PURE__*/React.createElement("span", {
+      style: S.chipDim
+    }, c.len, "\xD7", c.wid));
+  }), /*#__PURE__*/React.createElement("button", {
+    style: {
+      ...S.speciesChip,
+      ...(!parsed.speciesKey ? S.speciesChipOn : {})
+    },
+    onClick: () => setCode(`${Math.floor(Math.random() * 9000) + 1000}·${parsed.seed}`)
+  }, /*#__PURE__*/React.createElement("span", {
+    style: S.chipDot("#b0a86a")
+  }), /*#__PURE__*/React.createElement("span", {
+    style: S.chipName
+  }, "impossible"), /*#__PURE__*/React.createElement("span", {
+    style: S.chipDim
+  }, "?\xD7?"))), /*#__PURE__*/React.createElement("div", {
+    style: S.toggleRow
+  }, /*#__PURE__*/React.createElement("button", {
+    style: {
+      ...S.toggle,
+      ...(showConstruction ? S.toggleOn : {})
+    },
+    onClick: () => setShowConstruction(v => !v)
+  }, showConstruction ? "■" : "□", " construction circles \xB7 ", /*#__PURE__*/React.createElement("i", {
+    style: {
+      color: "#9aa08e",
+      fontFamily: SERIF
+    }
+  }, "the mathematics of the egg"))), /*#__PURE__*/React.createElement("footer", {
+    style: S.footer
+  }, /*#__PURE__*/React.createElement("p", null, "Ova \xB7 Transmissor \u2014 Conceptual Ornithology"), /*#__PURE__*/React.createElement("p", {
+    style: S.footerSmall
+  }, "H\xFCgelsch\xE4ffer morphospace \xB7 mulberry32 seed \xB7 or-ni-thology \xB7 Quid ni?")));
+}
+// ─── STYLES ─── (re-skinned to THE SCOLOPACIDAE CONSTRUCTION KIT) ───
+const S = {
+  page: {
+    fontFamily: SERIF,
+    maxWidth: 620,
+    margin: "0 auto",
+    padding: "20px 12px",
+    background: SKY,
+    minHeight: "100vh",
+    color: READINK
+  },
+  header: {
+    textAlign: "center",
+    marginBottom: 16
+  },
+  rule: {
+    height: 1,
+    background: "#cfd4d2",
+    margin: "8px 50px"
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: 400,
+    letterSpacing: "0.14em",
+    textTransform: "uppercase",
+    margin: "12px 0 2px",
+    color: SEPIA
+  },
+  subtitle: {
+    fontSize: 14,
+    fontStyle: "italic",
+    color: MIDSEP,
+    margin: "2px 0"
+  },
+  edition: {
+    fontSize: 10,
+    letterSpacing: "0.1em",
+    textTransform: "uppercase",
+    color: "#9aa08e",
+    marginTop: 6,
+    fontFamily: MONO
+  },
+  // the egg now sits clean on the winter sky, no parchment box
+  eggFrame: {
+    background: SKY,
+    border: "none",
+    borderRadius: 0,
+    overflow: "hidden",
+    marginBottom: 14
+  },
+  // ── dark terminal: the determination, the machine speaking ──
+  readout: {
+    background: "#211c17",
+    border: "1px solid #3a3128",
+    borderRadius: 5,
+    padding: "12px 14px",
+    marginBottom: 16,
+    fontFamily: MONO
+  },
+  readoutHead: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 8,
+    paddingBottom: 7,
+    borderBottom: "1px solid #3a3128"
+  },
+  readoutTitle: {
+    fontSize: 9.5,
+    letterSpacing: "0.22em",
+    textTransform: "uppercase",
+    color: "#8a7f6e"
+  },
+  readoutCaret: {
+    fontSize: 10,
+    color: MOSS,
+    animation: "pulse 1.4s ease-in-out infinite"
+  },
+  specList: {
+    margin: 0,
+    display: "flex",
+    flexDirection: "column",
+    gap: 3
+  },
+  specRow: {
+    display: "flex",
+    gap: 10,
+    alignItems: "baseline",
+    fontSize: 12,
+    lineHeight: 1.45
+  },
+  specKey: {
+    flex: "0 0 54px",
+    color: "#8a7f6e",
+    fontSize: 10,
+    letterSpacing: "0.08em",
+    textTransform: "uppercase",
+    textAlign: "right"
+  },
+  specVal: {
+    flex: 1,
+    color: "#e8e2d6",
+    margin: 0,
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    flexWrap: "wrap"
+  },
+  readsAs: {
+    marginTop: 9,
+    paddingTop: 8,
+    borderTop: "1px solid #3a3128",
+    fontSize: 12.5,
+    color: "#a89d88",
+    fontFamily: MONO
+  },
+  readsItalic: {
+    fontFamily: SERIF,
+    fontStyle: "italic",
+    fontSize: 13.5,
+    color: "#bcb19c",
+    lineHeight: 1.5
+  },
+  readsLatin: {
+    fontFamily: SERIF,
+    fontStyle: "italic",
+    fontSize: 16,
+    color: "#ece6da",
+    fontWeight: 400
+  },
+  readsLatinUpright: {
+    fontFamily: SERIF,
+    fontStyle: "normal",
+    fontSize: 16,
+    color: "#ece6da",
+    fontWeight: 500
+  },
+  // pill tags — the kit's three accents, on the dark ground
+  eggTagReal: {
+    fontSize: 9,
+    letterSpacing: "0.1em",
+    textTransform: "uppercase",
+    color: "#9fb06a",
+    border: "1px solid #6f7d4a",
+    borderRadius: 99,
+    padding: "2px 9px",
+    whiteSpace: "nowrap",
+    fontFamily: MONO
+  },
+  eggTagImposs: {
+    fontSize: 9,
+    letterSpacing: "0.1em",
+    textTransform: "uppercase",
+    color: "#c79a78",
+    border: "1px solid #8B5E3C",
+    borderRadius: 99,
+    padding: "2px 9px",
+    whiteSpace: "nowrap",
+    fontFamily: MONO
+  },
+  eggTagPatova: {
+    fontSize: 9,
+    letterSpacing: "0.1em",
+    textTransform: "uppercase",
+    color: "#a98cbb",
+    border: "1px solid #6A4A7A",
+    borderRadius: 99,
+    padding: "2px 9px",
+    whiteSpace: "nowrap",
+    fontFamily: MONO
+  },
+  dialWrap: {
+    marginBottom: 16
+  },
+  dialLabel: {
+    display: "block",
+    fontSize: 9,
+    letterSpacing: "0.1em",
+    textTransform: "uppercase",
+    color: "#9aa08e",
+    marginBottom: 6,
+    fontFamily: MONO
+  },
+  dialHint: {
+    textTransform: "none",
+    letterSpacing: "normal",
+    fontStyle: "italic",
+    fontSize: 12,
+    color: "#9aa08e",
+    fontFamily: SERIF
+  },
+  dialRow: {
+    display: "flex",
+    gap: 6
+  },
+  codeInput: {
+    flex: 1,
+    padding: "11px 14px",
+    fontFamily: MONO,
+    fontSize: 17,
+    color: READINK,
+    background: CARDW,
+    border: `1px solid ${CARDED}`,
+    borderRadius: 3,
+    letterSpacing: "0.04em"
+  },
+  rollBtn: {
+    width: 48,
+    fontSize: 18,
+    color: SEPIA,
+    background: CARDW,
+    border: `1px solid ${CARDED}`,
+    borderRadius: 3,
+    cursor: "pointer"
+  },
+  transmitRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    marginTop: 8
+  },
+  canonCode: {
+    fontSize: 11.5,
+    color: "#9aa08e",
+    flex: 1,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontFamily: MONO,
+    letterSpacing: "0.04em"
+  },
+  canonCodeB: {
+    color: SEPIA,
+    letterSpacing: "0.05em",
+    fontWeight: 500
+  },
+  // the transmit / collect buttons are the MACHINE: dark terminal, mono, letterspaced
+  transmitBtn: {
+    padding: "8px 16px",
+    fontFamily: MONO,
+    fontSize: 10.5,
+    letterSpacing: "0.1em",
+    textTransform: "uppercase",
+    color: "#e8e2d6",
+    background: "#211c17",
+    border: "1px solid #3a3128",
+    borderRadius: 3,
+    cursor: "pointer",
+    whiteSpace: "nowrap"
+  },
+  transmitBtnOn: {
+    background: "#2d3320",
+    borderColor: MOSS,
+    color: "#cdd8a8"
+  },
+  sealToggle: {
+    width: "100%",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: 2,
+    marginTop: 8,
+    padding: "9px 12px",
+    background: "none",
+    border: `1px solid ${CARDED}`,
+    borderRadius: 3,
+    cursor: "pointer",
+    fontFamily: MONO,
+    fontSize: 12,
+    color: READINK,
+    textAlign: "left"
+  },
+  sealToggleOn: {
+    background: CARDW,
+    borderColor: RUFOUS,
+    color: "#6a3a20"
+  },
+  sealHint: {
+    fontSize: 11.5,
+    color: "#9aa08e",
+    fontStyle: "italic",
+    fontFamily: SERIF
+  },
+  speciesGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(118px, 1fr))",
+    gap: 6,
+    marginBottom: 16
+  },
+  speciesChip: {
+    display: "flex",
+    alignItems: "center",
+    gap: 7,
+    padding: "8px 10px",
+    background: "none",
+    border: "1px solid transparent",
+    borderRadius: 3,
+    cursor: "pointer",
+    textAlign: "left",
+    fontFamily: SERIF
+  },
+  speciesChipOn: {
+    background: CARDW,
+    borderColor: CARDED
+  },
+  chipDot: c => ({
+    width: 13,
+    height: 17,
+    borderRadius: "50% 50% 50% 50% / 60% 60% 40% 40%",
+    background: c,
+    border: "1px solid rgba(0,0,0,0.15)",
+    flexShrink: 0
+  }),
+  chipName: {
+    fontSize: 13.5,
+    color: READINK,
+    flex: 1,
+    lineHeight: 1.1
+  },
+  chipDim: {
+    fontSize: 9.5,
+    fontStyle: "italic",
+    color: "#9aa08e",
+    whiteSpace: "nowrap",
+    fontFamily: MONO
+  },
+  toggleRow: {
+    marginBottom: 18
+  },
+  toggle: {
+    width: "100%",
+    textAlign: "left",
+    padding: "9px 12px",
+    background: "none",
+    border: `1px solid ${CARDED}`,
+    borderRadius: 3,
+    cursor: "pointer",
+    fontSize: 12,
+    color: READINK,
+    fontFamily: MONO
+  },
+  toggleOn: {
+    background: CARDW,
+    borderColor: MIDSEP
+  },
+  footer: {
+    textAlign: "center",
+    marginTop: 24,
+    paddingTop: 16,
+    borderTop: `1px solid ${MIDSEP}`,
+    fontSize: 11,
+    fontStyle: "italic",
+    color: "#9aa08e",
+    lineHeight: 1.6,
+    fontFamily: SERIF
+  },
+  footerSmall: {
+    fontSize: 9,
+    marginTop: 3,
+    letterSpacing: "0.05em",
+    fontFamily: MONO,
+    fontStyle: "normal"
+  }
+};
+ReactDOM.createRoot(document.getElementById('ova-root')).render(React.createElement(OvaTransmissor));
+</script>
+<script>
+(function(){
+  var last=0;
+  function measure(){
+    var root=document.getElementById("ova-root");
+    return root?Math.ceil(root.getBoundingClientRect().height):document.body.scrollHeight;
+  }
+  function postH(){
+    var h=measure();
+    if(h&&Math.abs(h-last)>1){last=h;
+      if(window.parent)window.parent.postMessage({eggFrame:true,id:"ova-root",height:h},"*");}
+  }
+  window.addEventListener("load",function(){postH();setTimeout(postH,300);setTimeout(postH,1200);});
+  if(window.ResizeObserver){var ro=new ResizeObserver(postH);window.addEventListener("load",function(){var r=document.getElementById("ova-root");if(r)ro.observe(r);});}
+  document.addEventListener("click",function(){setTimeout(postH,200);setTimeout(postH,600);});
+})();
+</script>
+</body></html>
