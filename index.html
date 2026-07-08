@@ -62,7 +62,8 @@ var OVA=(function(){
   function seedFrom(str){var h=5381;str=String(str);for(var i=0;i<str.length;i++){h=((h<<5)+h+str.charCodeAt(i))>>>0;}return h>>>0;}
   return { svg:svg, seedFrom:seedFrom };
 })();
-var MAST_EGG = OVA.svg("snipe", (Math.random() * 4294967296) >>> 0, { pad: 3 });
+var MAST_EGG  = OVA.svg("snipe", (Math.random() * 4294967296) >>> 0, { pad: 3, id: "mastA" });
+var MAST_EGG2 = OVA.svg("snipe", (Math.random() * 4294967296) >>> 0, { pad: 3, id: "mastB" });
 </script>
 <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
@@ -953,22 +954,22 @@ function OvaTransmissor() {
         @keyframes pulse { 0%,100%{opacity:0.5} 50%{opacity:1} }
       `), /*#__PURE__*/React.createElement("header", {
     style: S.header
-  }, /*#__PURE__*/React.createElement("div", {
-    style: S.rule
-  }), /*#__PURE__*/React.createElement("h1", {
+  }, /*#__PURE__*/React.createElement("h1", {
     style: S.title,
     "aria-label": "Ova \xB7 Transmissor"
   }, React.createElement("span", {
     className: "egg-o",
     "aria-hidden": true,
     dangerouslySetInnerHTML: { __html: MAST_EGG }
-  }), "va \xB7 Transmissor"), /*#__PURE__*/React.createElement("p", {
+  }), "va \xB7 Transmiss", React.createElement("span", {
+    className: "egg-o",
+    "aria-hidden": true,
+    dangerouslySetInnerHTML: { __html: MAST_EGG2 }
+  }), "r"), /*#__PURE__*/React.createElement("p", {
     style: S.subtitle
   }, "A numbers station for eggs"), /*#__PURE__*/React.createElement("p", {
     style: S.edition
-  }, "Companion to the Scolopacidae Construction Kit"), /*#__PURE__*/React.createElement("div", {
-    style: S.rule
-  })), /*#__PURE__*/React.createElement("div", {
+  }, "Companion to the Scolopacidae Construction Kit")), /*#__PURE__*/React.createElement("div", {
     style: S.eggFrame
   }, /*#__PURE__*/React.createElement(EggSVG, {
     egg: egg,
